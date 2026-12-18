@@ -121,3 +121,18 @@ test('new episode IDs coexist with historical book IDs',async()=>{
   for(const difficulty of ['jesus-birth','jesus-risen','mark']){const run=await fetch(base+'/api/runs',{method:'POST',headers:{Origin:base,'Content-Type':'application/json',Cookie:cookie},body:JSON.stringify({game:'bible',difficulty})});assert.equal(run.status,201)}
  }finally{await new Promise(r=>server.close(r))}
 });
+test('Knowledge quiz validates themes, scores, static files and admin results',async()=>{
+ const server=createApp({dbPath:':memory:',setupToken:'knowledge-test'});await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
+ const post=(route,data,cookie='')=>fetch(base+route,{method:'POST',headers:{Origin:base,'Content-Type':'application/json',Cookie:cookie},body:JSON.stringify(data)});
+ try{
+  const player=await post('/api/player',{nickname:'Penjelajah'}),cookie=player.headers.get('set-cookie').split(';')[0];
+  assert.equal((await post('/api/runs',{game:'knowledge',difficulty:'invalid'},cookie)).status,400);
+  for(const difficulty of ['mix','animals','nature','body','daily']){
+   const start=await post('/api/runs',{game:'knowledge',difficulty},cookie);assert.equal(start.status,201);const {id}=await start.json();
+   for(const result of [{score:801,firstTry:8,status:'completed'},{score:800,firstTry:9,status:'completed'},{score:800,firstTry:8,status:'won'}])assert.equal((await post('/api/runs/'+id+'/finish',result,cookie)).status,400);
+   assert.equal((await post('/api/runs/'+id+'/finish',{score:800,firstTry:8,status:'completed'},cookie)).status,200);
+  }
+  await post('/api/admin/setup',{token:'knowledge-test',password:'knowledge-test-password'});const login=await post('/api/admin/login',{password:'knowledge-test-password'});const result=await (await fetch(base+'/api/admin/results?game=knowledge',{headers:{Cookie:login.headers.get('set-cookie').split(';')[0]}})).json();assert.equal(result.rows.length,5);assert.ok(result.rows.every(row=>row.total===8&&row.score===800));
+  for(const file of ['index.html','data.js','knowledge.js','knowledge.css'])assert.equal((await fetch(base+'/knowledge/'+file)).status,200);
+ }finally{await new Promise(r=>server.close(r))}
+});
